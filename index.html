@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>HaloLane</title>
+    <meta charset="utf-8">
+    <meta name="description" content="HaloLane AR presentation">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap" rel="stylesheet">
+    <style>
+/* ---------- Base ---------- */
+:root {
+  --ink: #000;
+  --paper: #fff;
+  --panel: #f1f1f1;
+  --line: #8a8a8a;
+  --accent: #0a84ff;
+  --sans: "Inter Tight", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: #000;
+  font-family: var(--sans);
+  color: var(--ink);
+}
+
+body {
+  display: grid;
+  place-items: stretch;
+  min-height: 100vh;
+  padding: 0;
+}
+
+button { font-family: inherit; }
+
+/* ---------- Card ---------- */
+.card {
+  width: 100%;
+  min-height: 100vh;
+  background: var(--paper);
+  border-radius: 0;
+  padding: 0 32px 40px;
+  overflow: hidden;
+}
+
+.topbar {
+  padding: 16px 0 18px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.topbar nav { display: flex; gap: 72px; padding-left: 0; }
+.topbar .brand { font-weight: 600; }
+
+.layout {
+  display: grid;
+  grid-template-columns: 1.1fr 1fr;
+  gap: 80px;
+  align-items: start;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+/* ---------- Viewer ---------- */
+.viewer-panel {
+  position: relative;
+  background: var(--panel);
+  height: calc(100vh - 140px);
+  min-height: 420px;
+}
+
+.badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Fullscreen toggle, top-right of the viewer */
+#btn-fullscreen {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+#btn-fullscreen:hover { background: #fff; }
+#btn-fullscreen svg { width: 18px; height: 18px; }
+
+model-viewer {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  --poster-color: transparent;
+}
+
+/* AR button: bottom of the viewer */
+#ar-button {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#ar-button:hover { background: var(--ink); color: var(--paper); }
+
+/* AR hand prompt */
+#ar-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 60px;
+  transform: translateX(-50%);
+  display: none;
+  pointer-events: none;
+}
+model-viewer[ar-status="session-started"] #ar-prompt { display: block; }
+#ar-prompt img { width: 80px; }
+
+/* Loading bar */
+.progress-bar {
+  display: block;
+  width: 60%;
+  height: 4px;
+  max-width: 240px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+  transition: opacity 0.3s;
+}
+.progress-bar.hide { opacity: 0; pointer-events: none; }
+.update-bar {
+  width: 0%;
+  height: 100%;
+  background: var(--ink);
+  transition: width 0.3s;
+}
+
+/* ---------- Hotspots (original markup, styled here) ---------- */
+.Hotspot {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  position: relative;
+  transition: opacity 0.3s, background 0.2s;
+}
+.Hotspot { opacity: 1; }
+/* fade only when behind the model; covers both attribute names model-viewer may use */
+.Hotspot:not([visible]):not([data-visible]) { opacity: 0.25; pointer-events: none; }
+.Hotspot:hover,
+.Hotspot:focus,
+.Hotspot:focus-visible { background: var(--accent); outline: none; }
+.Hotspot:hover .HotspotAnnotation,
+.Hotspot:focus .HotspotAnnotation { opacity: 1; }
+
+.HotspotAnnotation {
+  opacity: 0;
+  transition: opacity 0.2s;
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---------- Info panel ---------- */
+.info-panel { display: flex; flex-direction: column; }
+
+.label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #333;
+  margin-bottom: 2px;
+}
+
+.field { padding: 2px 0 0; }
+.field-title {
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+}
+.field-title h1 {
+  margin: 0;
+  padding-bottom: 6px;
+  font-size: clamp(30px, 4.2vw, 42px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.field-row .field { padding: 2px 8px 6px 0; }
+.field-row .field + .field {
+  border-left: 1px solid var(--line);
+  padding-left: 8px;
+}
+.value {
+  display: block;
+  font-size: clamp(26px, 3.6vw, 36px);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.field-color { padding-top: 6px; }
+.field-color .value { font-size: clamp(28px, 3.8vw, 38px); }
+
+/* Colour swatches */
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(3, 70px);
+  gap: 14px 12px;
+  margin: 34px 0 34px 22px;
+}
+.swatch {
+  width: 70px;
+  height: 70px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--swatch);
+  background-clip: content-box;
+  padding: 3px;
+  cursor: pointer;
+  transition: transform 0.15s;
+}
+.swatch:hover { transform: scale(1.04); }
+.swatch.active { border-color: var(--ink); }
+.swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Animation chips */
+.field-anim { margin-bottom: 22px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.chip {
+  padding: 9px 18px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.chip:hover { background: var(--ink); color: var(--paper); }
+.chip:active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip.active { background: var(--ink); color: var(--paper); }
+.field-views { margin-bottom: 22px; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Big pill button */
+.cta {
+  width: 100%;
+  padding: 16px 20px;
+  border: 1px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: clamp(22px, 3vw, 30px);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.cta:hover { background: var(--ink); color: var(--paper); }
+.cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.fine-print {
+  margin: 10px 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  max-width: 60ch;
+}
+
+/* ---------- Mobile ---------- */
+@media (max-width: 760px) {
+  body { padding: 10px; }
+  .topbar nav { gap: 40px; }
+  .layout { grid-template-columns: 1fr; gap: 24px; }
+  .viewer-panel { height: 62vh; min-height: 360px; }
+  .card { padding: 0 16px 28px; }
+  .swatches { margin-left: 0; grid-template-columns: repeat(3, 64px); }
+  .swatch { width: 64px; height: 64px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+
+/* Make the model fill the whole screen when fullscreen is active */
+.viewer-panel:fullscreen {
+  height: 100vh;
+  background: #000;
+}
+.viewer-panel:fullscreen model-viewer { height: 100vh; }
+
+    </style>
+  </head>
+  <body>
+    <main class="card">
+
+      <!-- Top bar -->
+      <header class="topbar">
+        <nav>
+          <span class="brand">HaloLane</span>
+          <span>Shop</span>
+        </nav>
+      </header>
+
+      <div class="layout">
+
+        <!-- LEFT: 3D viewer -->
+        <section class="viewer-panel">
+          <span class="badge">Bestseller</span>
+
+          <button id="btn-fullscreen" onclick="toggleFullscreen()" aria-label="View fullscreen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+              <path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+            </svg>
+          </button>
+
+          <!-- <model-viewer> HTML element -->
+          <model-viewer id="gear" src="GLBBBBBB.glb" ar ar-modes="webxr scene-viewer quick-look" camera-controls tone-mapping="neutral" poster="poster.webp" shadow-intensity="1" animation-name="Action1" camera-orbit="-688.4deg 59.98deg 330m" field-of-view="30deg">
+      <button class="Hotspot" slot="hotspot-1" data-surface="13 0 29772 29773 29774 0.991 0.157 -0.148" data-visibility-attribute="visible">
+          <div class="HotspotAnnotation">UI screen</div>
+      </button><button class="Hotspot" slot="hotspot-8" data-surface="5 0 8523 8524 8525 32.486 -14.063 -17.422" data-visibility-attribute="visible">
+          <div class="HotspotAnnotation">Front Module</div>
+      </button><button class="Hotspot" slot="hotspot-14" data-surface="13 0 14010 14011 14012 -0.309 8.303 -6.994" data-visibility-attribute="visible">
+          <div class="HotspotAnnotation">Rear Module</div>
+      </button><button class="Hotspot" slot="hotspot-16" data-surface="8 0 8697 8698 8699 0.027 33.835 -32.862" data-visibility-attribute="visible">
+          <div class="HotspotAnnotation">Helmet Module
+          </div>
+      </button>
+      <div class="progress-bar hide" slot="progress-bar">
+          <div class="update-bar"></div>
+      </div>
+      <button slot="ar-button" id="ar-button">
+          View in your space
+      </button>
+      <div id="ar-prompt">
+          <img src="ar_hand_prompt.png">
+      </div>
+          </model-viewer>
+        </section>
+
+        <!-- RIGHT: product info + controls -->
+        <section class="info-panel">
+
+          <div class="field field-title">
+            <span class="label">Product:</span>
+            <h1>HaloLane</h1>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <span class="label">Parts:</span>
+              <span class="value">4</span>
+            </div>
+            <div class="field">
+              <span class="label">Animations:</span>
+              <span class="value">4</span>
+            </div>
+            <div class="field">
+              <span class="label">Mode:</span>
+              <span class="value">AR</span>
+            </div>
+          </div>
+
+          <div class="field field-color">
+            <span class="label">Color:</span>
+            <span class="value" id="color-name">Black</span>
+          </div>
+
+          <!-- CMF variants: v1 = Black, v2 = Blue, v3 = Matcha Green -->
+          <div class="swatches" role="group" aria-label="Colour variants">
+            <button class="swatch active" id="btn-v1" style="--swatch:#161616" onclick="setVariant('v1','Black')" aria-label="Black"></button>
+            <button class="swatch" id="btn-v2" style="--swatch:#2a45ff" onclick="setVariant('v2','Blue')" aria-label="Blue"></button>
+            <button class="swatch" id="btn-v3" style="--swatch:#9bb27a" onclick="setVariant('v3','Matcha Green')" aria-label="Matcha Green"></button>
+          </div>
+
+          <!-- Preset views -->
+          <div class="field field-views">
+            <span class="label">View:</span>
+            <div class="chips">
+              <button class="chip view-chip" id="btn-view-front" onclick="setView('front')">Front</button>
+              <button class="chip view-chip" id="btn-view-left" onclick="setView('left')">Left</button>
+              <button class="chip view-chip" id="btn-view-top" onclick="setView('top')">Top</button>
+            </div>
+          </div>
+
+          <!-- Animations -->
+          <div class="field field-anim">
+            <span class="label">Animation:</span>
+            <div class="chips">
+              <button class="chip" onclick="playAnim('Action1')">Action1</button>
+              <button class="chip" onclick="playAnim('Left')">Left</button>
+              <button class="chip" onclick="playAnim('Middle')">Middle</button>
+              <button class="chip" onclick="playAnim('Right')">Right</button>
+              <button class="chip" onclick="resetAnim()">Reset</button>
+            </div>
+          </div>
+
+          <!-- Hotspot toggle (big pill, like "Add to Cart") -->
+          <button class="cta" id="btn-hotspots" onclick="toggleHotspots()">Hide Hotspots</button>
+
+          <p class="fine-print">Tap a dot on the model to see part names. Use “View in your space” to place it in AR.</p>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      const gear = document.getElementById('gear');
+      const defaultOrbit = gear.getAttribute('camera-orbit');
+
+      // Play one animation once, from the start
+      function playAnim(name) {
+        gear.pause();
+        gear.animationName = name;
+        gear.currentTime = 0;
+        gear.play({ repetitions: 1 });
+      }
+
+      // Stop, return to the first frame of Action1, reset the camera
+      function resetAnim() {
+        gear.pause();
+        gear.animationName = 'Action1';
+        gear.currentTime = 0;
+        gear.cameraOrbit = defaultOrbit;
+      }
+
+      // Preset camera views: Front, Left, Top
+      const defaultFov = gear.getAttribute('field-of-view');
+      const views = {
+        front: { orbit: '0deg 80deg 270m',   fov: defaultFov },
+        left:  { orbit: '-90deg 80deg 270m', fov: defaultFov },
+        top:   { orbit: '0deg 2deg 270m',    fov: defaultFov }
+      };
+      function setView(name) {
+        const v = views[name];
+        if (!v) return;
+        gear.cameraOrbit = v.orbit;
+        gear.fieldOfView = v.fov;
+        if (typeof gear.jumpCameraToGoal === 'function') {
+          gear.jumpCameraToGoal(); // snap instantly instead of animating, so the change is never missed
+        }
+        console.log('setView:', name, '-> orbit now', gear.getCameraOrbit().toString());
+        document.querySelectorAll('.view-chip').forEach(b => b.classList.remove('active'));
+        document.getElementById('btn-view-' + name).classList.add('active');
+      }
+
+      // Switch CMF variant: v1 = Black, v2 = Blue, v3 = Matcha Green
+      function setVariant(variant, label) {
+        if (!gear.availableVariants || !gear.availableVariants.includes(variant)) {
+          console.warn('Variant "' + variant + '" not found. Available:', gear.availableVariants);
+        } else {
+          gear.variantName = variant;
+        }
+        document.querySelectorAll('.swatch').forEach(b => b.classList.remove('active'));
+        document.getElementById('btn-' + variant).classList.add('active');
+        document.getElementById('color-name').textContent = label;
+      }
+
+      // Expand the viewer panel to fill the whole screen, and back again
+      const viewerPanel = document.querySelector('.viewer-panel');
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          viewerPanel.requestFullscreen().catch(err => console.warn('Fullscreen failed:', err));
+        } else {
+          document.exitFullscreen();
+        }
+      }
+
+      // Show/hide hotspots without touching their markup
+      let hotspotsVisible = true;
+      function toggleHotspots() {
+        hotspotsVisible = !hotspotsVisible;
+        gear.querySelectorAll('.Hotspot').forEach(h => {
+          h.style.display = hotspotsVisible ? '' : 'none';
+        });
+        document.getElementById('btn-hotspots').textContent =
+          hotspotsVisible ? 'Hide Hotspots' : 'Show Hotspots';
+      }
+
+      // Loading progress bar
+      gear.addEventListener('progress', (e) => {
+        const bar = gear.querySelector('.progress-bar');
+        const update = gear.querySelector('.update-bar');
+        const p = e.detail.totalProgress;
+        update.style.width = (p * 100) + '%';
+        bar.classList.toggle('hide', p === 1);
+      });
+
+      // Check the exact animation and variant names in the GLB
+      gear.addEventListener('load', () => {
+        console.log('Animations:', gear.availableAnimations);
+        console.log('Variants:', gear.availableVariants);
+        setVariant('v1', 'Black'); // start on Black
+      });
+    </script>
+
+    <!-- Loads <model-viewer> for browsers: -->
+    <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js"></script>
+  </body>
+</html>
